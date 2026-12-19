@@ -1,0 +1,136 @@
+# CI do frontend. O check `ci-ok` consolida tudo e é o único obrigatório na
+# proteção das branches main e homologacao.
+name: CI
+
+on:
+  pull_request:
+    branches: [homologacao, main]
+  push:
+    branches: [homologacao, main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    name: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instala dependências
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Testes unitários + cobertura
+        run: npm run test:cov
+
+      - name: Build
+        run: npm run build
+
+      - name: Auditoria de dependências (produção)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Script do container (shellcheck)
+        run: shellcheck docker/*.sh
+
+      - name: Publica relatório de cobertura
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-frontend
+          path: coverage
+          if-no-files-found: ignore
+          retention-days: 7
+
+  system-e2e:
+    name: E2E do sistema
+    needs: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: frontend
+
+      # Backend e infraestrutura da branch equivalente (main com main, demais com homologacao)
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/soat-fiap-hackathon
+          ref: ${{ (github.base_ref || github.ref_name) == 'main' && 'main' || 'homologacao' }}
+          path: system
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build da imagem do frontend
+        run: docker build -t fiapx-frontend:ci frontend
+
+      - name: Sobe a stack completa com este frontend
+        working-directory: system
+        run: |
+          cat > docker-compose.override.yml <<'YML'
+          services:
+            frontend:
+              image: fiapx-frontend:ci
+              build: !reset null
+              pull_policy: never
+          YML
+          make up
+
+      - name: Confere que a stack usa a imagem deste commit
+        run: |
+          test "$(docker inspect -f '{{.Image}}' fiapx-frontend-1)" = "$(docker inspect -f '{{.Id}}' fiapx-frontend:ci)"
+          curl -fsS http://localhost:8080/videos | grep -q '<div id="app">'
+
+      - name: Teste E2E (gateway → serviços → e-mail)
+        working-directory: system
+        run: make e2e
+
+      - name: Logs (em caso de falha)
+        if: failure()
+        working-directory: system
+        run: docker compose logs --no-color --tail=200 frontend gateway auth video-api
+
+      - name: Derruba a stack
+        if: always()
+        working-directory: system
+        run: make clean
+
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [frontend, system-e2e]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Consolida resultado
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'EOF'
+          import json, os, sys
+          needs = json.loads(os.environ["NEEDS"])
+          bad = [job for job, info in needs.items() if info["result"] != "success"]
+          for job, info in needs.items():
+              print(f"{job:14} {info['result']}")
+          if bad:
+              print("::error::Jobs com falha: " + ", ".join(bad))
+              sys.exit(1)
+          EOF

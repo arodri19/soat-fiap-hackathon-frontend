@@ -1,6 +1,6 @@
-# frontend
+# FIAP X — frontend
 
-Interface web do FIAP X: cadastro e login, envio de vários vídeos com progresso, status atualizado automaticamente, download do zip e uma página com atalhos para a infraestrutura.
+Interface web do [FIAP X](https://github.com/arodri19/soat-fiap-hackathon): cadastro e login, envio de vários vídeos com progresso, status atualizado automaticamente, download do zip e uma página com atalhos para a infraestrutura.
 
 | | |
 |---|---|
@@ -8,6 +8,7 @@ Interface web do FIAP X: cadastro e login, envio de vários vídeos com progress
 | Testes | Vitest + Vue Test Utils + MSW (API simulada) |
 | Imagem | nginx não-root servindo a SPA, cerca de 53 MB |
 | Acesso | http://localhost:8080, pelo gateway (mesma origem da API) |
+| Repositório principal | [soat-fiap-hackathon](https://github.com/arodri19/soat-fiap-hackathon): serviços, infraestrutura, contratos e documentação |
 
 ## Telas
 
@@ -33,9 +34,10 @@ A lista é atualizada a cada 3 s **só enquanto há vídeo na fila ou processand
 ## Rodar
 
 ```bash
-# pelo compose (recomendado): make up na raiz → http://localhost:8080
+# sistema completo (usa a imagem publicada deste repositório)
+git clone https://github.com/arodri19/soat-fiap-hackathon.git && cd soat-fiap-hackathon && make up   # http://localhost:8080
 
-# desenvolvimento com hot reload, usando o backend do compose
+# desenvolvimento com hot reload, com o sistema acima no ar
 npm ci && npm run dev            # http://localhost:5173 (proxy de /api → gateway)
 
 # desenvolvimento sem backend: API simulada no navegador (MSW)
@@ -50,6 +52,14 @@ No modo simulado, o processamento leva alguns segundos. Arquivos com "erro" ou "
 npm run test:cov    # stores, interceptors, fila de upload, validações e componentes (gate de 80%)
 npm run lint && npm run typecheck
 ```
+
+## CI/CD e branches
+
+- **Branches:** `main` ⇒ `homologacao` ⇒ `feat/*`. `main` e `homologacao` são protegidas: só recebem código por PR com o check `ci-ok` aprovado, sem push direto nem force push.
+- **CI:** lint, typecheck, testes com cobertura, build e auditoria. Depois, o **E2E do sistema** sobe a stack do repositório principal com a imagem deste commit.
+- **CD:** cada merge publica `ghcr.io/arodri19/soat-fiap-hackathon-frontend` (amd64 e arm64) com a tag `:homolog` ou `:latest`, conforme a branch. O compose do repositório principal usa a `:latest`.
+
+Os contratos da API ficam no repositório principal, em [contracts/openapi](https://github.com/arodri19/soat-fiap-hackathon/tree/main/contracts/openapi). Se um deles mudar, atualize `src/api/types.ts`.
 
 ## Configuração em runtime
 

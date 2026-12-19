@@ -1,4 +1,4 @@
-/** Tipos dos contratos HTTP (contracts/openapi/auth.yaml e videos.yaml). */
+/** Tipos dos contratos HTTP (contracts/openapi/*.yaml no repositório soat-fiap-hackathon). */
 
 export interface User {
   id: string;

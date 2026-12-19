@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 
 # ---------- build da SPA ----------
-FROM node:22-alpine AS build
+# Os arquivos gerados independem da arquitetura: o build roda sempre na plataforma nativa
+FROM --platform=$BUILDPLATFORM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
